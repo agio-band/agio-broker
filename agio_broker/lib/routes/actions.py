@@ -44,7 +44,7 @@ def execute_action(request: dict, request_id: str) -> dict | None:
             result = launching.exec_agio_command(
                 cmd,
                 envs=envs,
-                workspace=workspace_manager.launching_id,
+                workspace=workspace_manager,
                 use_custom_pipe=not keep_console,
                 new_console=keep_console,
                 keep_console=keep_console,
