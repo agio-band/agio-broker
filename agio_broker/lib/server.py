@@ -98,16 +98,63 @@ class BrokerServer:
         writer.close()
         await writer.wait_closed()
 
-    async def handle_client(self, reader, writer):
-        data = await reader.read(65536)
-        request = data.decode('utf-8', errors='ignore')
+    async def _read(self, reader):
+        buf = b''
+        content_length = None
+        while True:
+            chunk = await reader.read(self.CHUNK_SIZE)
+            if not chunk:
+                break
+            buf += chunk
+            if content_length is None and b'\r\n\r\n' in buf:
+                head = buf.split(b'\r\n\r\n', 1)[0]
+                header_lines = head.decode('utf-8', errors='ignore').split('\r\n')[1:]
+                try:
+                    content_length = int(self._parse_headers(header_lines).get('content-length') or 0)
+                except ValueError:
+                    content_length = 0
+            if content_length is not None:
+                body_received = len(buf) - (buf.index(b'\r\n\r\n') + 4)
+                if body_received >= content_length:
+                    break
+        request = buf.decode('utf-8', errors='ignore')
         if not request.strip():
-            return 
-        try:
-            header_section, body = request.split('\r\n\r\n', 1)
-        except ValueError as e:
-            logger.warning(f"{e}: {request!r}")
-            return
+            return ''
+        if b'\r\n\r\n' not in buf:
+            raise ValueError(f'Incomplete request without header/body separator: {request!r}')
+        return request
+
+    async def handle_client(self, reader, writer):
+        # TCP delivers the request in arbitrary segments (a single read()
+        # usually catches only the first chunk, especially on the Windows
+        # loopback): accumulate bytes until the full headers are received
+        # and the body size matches the declared Content-Length
+        # buf = b''
+        # content_length = None
+        # while True:
+        #     chunk = await reader.read(self.CHUNK_SIZE)
+        #     if not chunk:
+        #         break
+        #     buf += chunk
+        #     if content_length is None and b'\r\n\r\n' in buf:
+        #         head = buf.split(b'\r\n\r\n', 1)[0]
+        #         header_lines = head.decode('utf-8', errors='ignore').split('\r\n')[1:]
+        #         try:
+        #             content_length = int(self._parse_headers(header_lines).get('content-length') or 0)
+        #         except ValueError:
+        #             content_length = 0
+        #     if content_length is not None:
+        #         body_received = len(buf) - (buf.index(b'\r\n\r\n') + 4)
+        #         if body_received >= content_length:
+        #             break
+        # request = buf.decode('utf-8', errors='ignore')
+        # if not request.strip():
+        #     return
+        # if b'\r\n\r\n' not in buf:
+        #     logger.warning(f'Incomplete request without header/body separator: {request!r}')
+        #     return
+        request = await self._read(reader)
+        header_section, body = request.split('\r\n\r\n', 1)
 
         request_lines = header_section.split('\r\n')
         request_line = request_lines[0]
