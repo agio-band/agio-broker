@@ -69,14 +69,11 @@ def execute_action(request: dict, request_id: str) -> dict | None:
         if keep_console:
             # the command runs in its own detached console, no result to fetch
             return {'pid': result.pid} if hasattr(result, 'pid') else None
-        # debug output of the pipe result to the desk console:
-        # the pipe carries only json, the child logs go to the console as usual
         result_text = result.decode() if isinstance(result, bytes) else result
-        # print(f'ACTION RESULT:\n{result_text}', flush=True)
         try:
-            return json.loads(result)
+            return json.loads(result_text)
         except (json.decoder.JSONDecodeError, TypeError):
-            return result
+            return result_text
     else:
         action_name_full = action_data.get('action')
         logger.debug('Executing action %s', action_name_full)
